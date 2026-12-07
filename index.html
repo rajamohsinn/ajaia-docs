@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ajaia Docs</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#f6f7f9;color:#1f2430}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 20px;background:#fff;border-bottom:1px solid #e1e4ea}
+header b{cursor:pointer}main{max-width:900px;margin:24px auto;padding:0 16px}
+button{font:inherit;padding:6px 12px;border:1px solid #c9ced8;background:#fff;border-radius:6px;cursor:pointer}
+button.primary{background:#3b5bdb;color:#fff;border-color:#3b5bdb}button:hover{filter:brightness(.96)}
+.card{background:#fff;border:1px solid #e1e4ea;border-radius:8px;padding:12px 16px;margin:8px 0;cursor:pointer}
+.badge{font-size:12px;padding:2px 8px;border-radius:10px;background:#e7f5ff;color:#1864ab;margin-left:8px}.badge.shared{background:#fff3bf;color:#7c5e00}
+.muted{color:#6b7280;font-size:13px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#title{font-size:22px;font-weight:600;border:1px solid transparent;padding:4px 8px;border-radius:6px;width:100%;margin-top:8px}#title:hover,#title:focus{border-color:#c9ced8;background:#fff}
+#toolbar{position:sticky;top:0;background:#fff;border:1px solid #e1e4ea;border-radius:8px;padding:6px;margin:10px 0;display:flex;gap:4px;flex-wrap:wrap}
+#editor{background:#fff;border:1px solid #e1e4ea;border-radius:8px;min-height:420px;padding:28px 36px;outline:none;line-height:1.6}
+#editor[contenteditable=false]{background:#fafafa}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2430;color:#fff;padding:8px 16px;border-radius:8px;display:none}#toast.err{background:#c92a2a}
+.panel{background:#fff;border:1px solid #e1e4ea;border-radius:8px;padding:12px;margin:10px 0}input,select{font:inherit;padding:6px 8px;border:1px solid #c9ced8;border-radius:6px}
+</style></head><body>
+<header><b onclick="route('')">📄 Ajaia Docs</b><div id="who"></div></header>
+<main id="app"></main><div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);let me=null,cur=null,timer=null;
+const api=async(u,o={})=>{const r=await fetch(u,{headers:o.body&&typeof o.body==='string'?{'Content-Type':'application/json'}:{},...o});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d};
+const toast=(m,err)=>{const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',2500)};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const route=h=>{location.hash=h;render()};window.onhashchange=render;
+async function render(){
+ me=await api('/api/me').catch(()=>null);
+ $('#who').innerHTML=me?`${esc(me.name)} (${esc(me.email)}) <button onclick="logout()">Switch user</button>`:'';
+ if(!me)return loginView();
+ const m=/^#doc\/(\d+)/.exec(location.hash);m?editorView(+m[1]):listView();
+}
+async function loginView(){
+ const users=await api('/api/users');
+ $('#app').innerHTML=`<h2>Sign in</h2><p class="muted">Demo accounts (no password). Sign in as one user, share a doc, then switch to another to see the shared view.</p>
+ <div class="row">${users.map(u=>`<button class="primary" onclick="login('${u.email}')">${esc(u.name)} — ${esc(u.email)}</button>`).join('')}</div>`;
+}
+async function login(email){try{await api('/api/login',{method:'POST',body:JSON.stringify({email})});location.hash='';render()}catch(e){toast(e.message,1)}}
+async function logout(){await api('/api/logout',{method:'POST'});location.hash='';render()}
+async function listView(){
+ const {owned,shared}=await api('/api/docs');
+ const item=(d,extra)=>`<div class="card" onclick="route('#doc/${d.id}')"><b>${esc(d.title)}</b>${extra}<div class="muted">Updated ${esc(d.updated_at)} UTC</div></div>`;
+ $('#app').innerHTML=`<div class="row"><button class="primary" onclick="newDoc()">+ New document</button>
+ <button onclick="$('#file').click()">⬆ Upload .txt / .md / .docx</button><input id="file" type="file" accept=".txt,.md,.docx" hidden onchange="upload(this)">
+ <span class="muted">Supported uploads: .txt, .md, .docx (max 2 MB) — becomes a new editable document.</span></div>
+ <h3>My documents</h3>${owned.map(d=>item(d,'<span class="badge">Owned</span>')).join('')||'<p class="muted">No documents yet.</p>'}
+ <h3>Shared with me</h3>${shared.map(d=>item(d,`<span class="badge shared">Shared by ${esc(d.owner_name)} · ${d.role}</span>`)).join('')||'<p class="muted">Nothing shared with you yet.</p>'}`;
+}
+async function newDoc(){try{const {id}=await api('/api/docs',{method:'POST',body:'{}'});route('#doc/'+id)}catch(e){toast(e.message,1)}}
+async function upload(inp){const f=inp.files[0];if(!f)return;const fd=new FormData();fd.append('file',f);
+ try{const {id}=await api('/api/upload',{method:'POST',body:fd});toast('Imported');route('#doc/'+id)}catch(e){toast(e.message,1)}inp.value=''}
+async function editorView(id){
+ try{cur=await api('/api/docs/'+id)}catch(e){toast(e.message,1);return route('')}
+ const can=cur.role!=='view',own=cur.role==='owner';
+ const btn=(c,l,t)=>`<button title="${t}" onmousedown="event.preventDefault();cmd('${c}')">${l}</button>`;
+ $('#app').innerHTML=`<div class="row"><button onclick="route('')">← Back</button>
+  <span class="badge ${own?'':'shared'}">${own?'Owned':'Shared by '+esc(cur.owner_name)+' · '+cur.role+' access'}</span><span id="status" class="muted"></span>
+  ${own?`<button onclick="delDoc()" style="margin-left:auto">Delete</button>`:''}</div>
+ <input id="title" value="${esc(cur.title)}" ${can?'':'disabled'} maxlength="200">
+ ${can?`<div id="toolbar">${btn('bold','<b>B</b>','Bold')}${btn('italic','<i>I</i>','Italic')}${btn('underline','<u>U</u>','Underline')}
+  ${btn('h1','H1','Heading 1')}${btn('h2','H2','Heading 2')}${btn('p','¶','Paragraph')}${btn('insertUnorderedList','• List','Bulleted list')}${btn('insertOrderedList','1. List','Numbered list')}</div>`:'<p class="muted">View-only access.</p>'}
+ <div id="editor" contenteditable="${can}">${cur.content}</div>
+ ${own?`<div class="panel"><b>Share</b><div class="row" style="margin:8px 0"><input id="shEmail" placeholder="user@example.com (try bob@example.com)">
+  <select id="shRole"><option value="view">Can view</option><option value="edit">Can edit</option></select><button class="primary" onclick="share()">Share</button></div>
+  <div id="shares">${cur.shares.map(s=>`<div class="row">${esc(s.name)} (${esc(s.email)}) — ${s.role} <button onclick="unshare(${s.id})">Remove</button></div>`).join('')||'<span class="muted">Not shared with anyone.</span>'}</div></div>`:''}`;
+ if(can){$('#editor').oninput=queue;$('#title').oninput=queue}
+}
+function cmd(c){if(c==='h1'||c==='h2'||c==='p')document.execCommand('formatBlock',false,'<'+c+'>');else document.execCommand(c);queue()}
+function queue(){$('#status').textContent='Saving…';clearTimeout(timer);timer=setTimeout(save,700)}
+async function save(){try{await api('/api/docs/'+cur.id,{method:'PATCH',body:JSON.stringify({title:$('#title').value,content:$('#editor').innerHTML})});$('#status').textContent='Saved'}
+ catch(e){$('#status').textContent='Not saved';toast(e.message,1)}}
+async function share(){try{await api(`/api/docs/${cur.id}/share`,{method:'POST',body:JSON.stringify({email:$('#shEmail').value,role:$('#shRole').value})});toast('Shared');editorView(cur.id)}catch(e){toast(e.message,1)}}
+async function unshare(u){await api(`/api/docs/${cur.id}/share/${u}`,{method:'DELETE'});editorView(cur.id)}
+async function delDoc(){if(!confirm('Delete this document?'))return;await api('/api/docs/'+cur.id,{method:'DELETE'});route('')}
+render();
+</script></body></html>

@@ -1,0 +1,16 @@
+{
+  "name": "ajaia-docs",
+  "version": "1.0.0",
+  "description": "Lightweight collaborative document editor",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node --test --test-force-exit test/app.test.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "express": "^4.19.2",
+    "mammoth": "^1.8.0",
+    "marked": "^12.0.2",
+    "multer": "^1.4.5-lts.1",
+    "sanitize-html": "^2.13.0"
+  }
+}
